@@ -1,5 +1,23 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Syne";
+  src: url("/fonts/Syne/Syne-VariableFont_wght.ttf") format("truetype");
+  font-weight: 400 800;
+}
+
+@font-face {
+  font-family: "Outfit";
+  src: url("/fonts/Outfit/Outfit-VariableFont_wght.ttf") format("truetype");
+  font-weight: 400 800;
+}
+
+@font-face {
+  font-family: "Playfair Display";
+  src: url("/fonts/Playfair/Playfair_Display/PlayfairDisplay-VariableFont_wght.ttf") format("truetype");
+  font-weight: 400 800;
+}
+
 :root {
   --background: #ffffff;
   --foreground: #171717;
@@ -10,6 +28,9 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-syne: "Syne", sans-serif;
+  --font-outfit: "Outfit", sans-serif;
+  --font-playfair: "Playfair Display", serif;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -20,7 +41,5 @@
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-outfit), Arial, Helvetica, sans-serif;
 }
