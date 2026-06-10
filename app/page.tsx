@@ -15,7 +15,7 @@ export default function Home() {
             </div>
             <div className="flex gap-4 justify-end items-center px-36 mt-10">
                 <button className="bg-slate-950 text-white py-2 px-4 rounded-md hover:bg-red-900">Upload your receipt</button>
-                <button className="bg-transparent text-blue-950 border border-blue-950 py-2 px-4 rounded-md hover:bg-red-200">How to use?</button>
+                <button className="bg-transparent text-blue-950 border border-blue-950 py-2 px-4 rounded-md hover:bg-red-300">How to use?</button>
             </div>
         </div>
     )

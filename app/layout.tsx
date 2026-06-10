@@ -23,7 +23,7 @@ export default function RootLayout({
     children: React.ReactNode
 }>) {
     return (
-        <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased bg-amber-50`}>
+        <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased bg-[#FFFDF9]`}>
             <body className="min-h-full flex flex-col">{children}</body>
         </html>
     )
