@@ -3,8 +3,9 @@ import Image from "next/image"
 export default function Home() {
     return (
         <div className="">
-            <div className="flex flex-col items-start justify-center h-full gap-6 py-16 px-36">
-                <h1 className="text-5xl text-blue-950 font-syne font-extrabold">Billy</h1>
+            <div className="flex items-center justify-baseline h-full gap-6 py-16 px-36">
+                <h1 className="text-5xl text-blue-900 font-syne font-extrabold">Billy</h1>
+                <Image src="/assets/images/logo.png" alt="Billy Logo" width={60} height={60} className=" text-5xl rounded-full shadow-lg" />
             </div>
             <div className="flex items-center justify-center h-full gap-16 px-36 py-10 mt-4">
                 <div className="flex flex-col items-start gap-20 justify-center w-full">
