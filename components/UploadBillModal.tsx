@@ -1,7 +1,7 @@
-
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Upload, ArrowRight, ArrowLeft, X, FileText } from "lucide-react";
 
 interface UploadBillModalProps {
@@ -9,13 +9,20 @@ interface UploadBillModalProps {
   onClose: () => void;
 }
 
+interface CreateRoomResponse {
+  room_id: string;
+}
+
 export default function UploadBillModal({
   isOpen,
   onClose,
 }: UploadBillModalProps) {
+  const router = useRouter();
   const [step, setStep] = useState(1);
   const [roomName, setRoomName] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -33,7 +40,40 @@ export default function UploadBillModal({
     setStep(1);
     setRoomName("");
     setFile(null);
+    setError(null);
+    setIsSubmitting(false);
     onClose();
+  };
+
+  const handleSubmit = async () => {
+    if (!file || !roomName.trim()) return;
+
+    setIsSubmitting(true);
+    setError(null);
+
+    const formData = new FormData();
+    formData.append("name", roomName.trim());
+    formData.append("bill", file);
+
+    try {
+      const response = await fetch(
+        `${process.env.NEXT_PUBLIC_API_URL}/rooms/`,
+        {
+          method: "POST",
+          body: formData,
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Failed to create room");
+      }
+
+      const data: CreateRoomResponse = await response.json();
+      router.push(`/room/${data.room_id}`);
+    } catch {
+      setError("Something went wrong. Please try again.");
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -176,20 +216,26 @@ export default function UploadBillModal({
             calculating bill splits.
           </div>
 
+          {error && (
+            <p className="mt-4 text-sm text-red-700">{error}</p>
+          )}
+
           <div className="flex justify-between mt-8">
             <button
               onClick={() => setStep(1)}
-              className="flex items-center gap-2 border border-slate-300 px-5 py-3 rounded-xl hover:bg-slate-100 transition"
+              disabled={isSubmitting}
+              className="flex items-center gap-2 border border-slate-300 px-5 py-3 rounded-xl hover:bg-slate-100 transition disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <ArrowLeft size={18} />
               Back
             </button>
 
             <button
-              disabled={!file}
+              disabled={!file || isSubmitting}
+              onClick={handleSubmit}
               className="bg-red-900 text-white px-6 py-3 rounded-xl hover:bg-red-950 transition disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              Split Bill
+              {isSubmitting ? "Uploading..." : "Split Bill"}
             </button>
           </div>
         </div>

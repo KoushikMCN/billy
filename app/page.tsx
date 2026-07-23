@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Image from "next/image"
-import UploadBillModal from "./bill/page";
+import UploadBillModal from "@/components/UploadBillModal";
 export default function Home() {
     const [showModal, setShowModal] = useState(false);
     return (
