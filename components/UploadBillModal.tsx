@@ -69,7 +69,7 @@ export default function UploadBillModal({
       }
 
       const data: CreateRoomResponse = await response.json();
-      router.push(`/room/${data.room_id}`);
+      router.push(`/rooms/${data.room_id}`);
     } catch {
       setError("Something went wrong. Please try again.");
       setIsSubmitting(false);
