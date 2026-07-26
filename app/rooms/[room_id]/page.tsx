@@ -1,11 +1,13 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useParams } from "next/navigation"
 
 import { ApproveBillCard } from "./_components/ApproveBillCard"
+import { PendingRoomSection } from "./_components/PendingRoomSection"
 import { RoomHeader } from "./_components/RoomHeader"
 import { RoomIntro } from "./_components/RoomIntro"
+import { RoomItemsSection } from "./_components/RoomItemsSection"
 import { SplitPreview } from "./_components/SplitPreview"
 import type { ItemInput, Room, Tax } from "./types"
 import { emptyItem } from "./utils"
@@ -22,6 +24,7 @@ export default function RoomPage() {
   const [billTaxes, setBillTaxes] = useState<Tax[] | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [websocketError, setWebsocketError] = useState<string | null>(null)
   const [approveError, setApproveError] = useState<string | null>(null)
   const [isApprovingBill, setIsApprovingBill] = useState(false)
   const [isBillApproved, setIsBillApproved] = useState(false)
@@ -42,11 +45,12 @@ export default function RoomPage() {
 
         const data: Room = await response.json()
         setRoom(data)
-        setItems(data.parsed_bill?.items ?? [])
+        setItems(data.parsed_bill?.items ?? data.items ?? [])
         setBillTaxes(data.parsed_bill?.bill_tax ?? null)
         setIsBillApproved(false)
         setIsEditingBillTaxes(false)
         setApproveError(null)
+        setWebsocketError(null)
         setEditingIndex(null)
       } catch {
         setError("Unable to load this room.")
@@ -57,6 +61,58 @@ export default function RoomPage() {
 
     fetchRoom()
   }, [roomId])
+
+  const roomViewState = useMemo(() => {
+    const hasParsedBill = Boolean(room?.parsed_bill)
+    const hasTopLevelItems = Boolean(room && "items" in room)
+    const isProcessing = room?.status === "PROCESSING"
+    const hasNoBillData = Boolean(room && !hasParsedBill && !hasTopLevelItems)
+
+    return {
+      hasParsedBill,
+      hasTopLevelItems,
+      isProcessingWithoutParsedBill: Boolean(room && !hasParsedBill && isProcessing),
+      shouldShowSavedItems: Boolean(room && !hasParsedBill && !isProcessing && hasTopLevelItems),
+      shouldShowManualItems: hasNoBillData && !isProcessing,
+    }
+  }, [room])
+
+  useEffect(() => {
+    if (!roomViewState.isProcessingWithoutParsedBill) return
+
+    let socket: WebSocket
+
+    try {
+      const websocketBaseUrl = process.env.NEXT_PUBLIC_ROOM_WEBSOCKET_URL
+
+      if (!websocketBaseUrl) {
+        throw new Error("Missing websocket URL")
+      }
+
+      socket = new WebSocket(`${websocketBaseUrl}/status/${roomId}`)
+    } catch {
+      setWebsocketError("Unable to connect to receipt processing updates.")
+      return
+    }
+
+    socket.onmessage = (event) => {
+      try {
+        const data: Pick<Room, "status"> = JSON.parse(event.data)
+        setRoom((currentRoom) => (currentRoom ? { ...currentRoom, status: data.status } : currentRoom))
+        setWebsocketError(null)
+      } catch {
+        setWebsocketError("Received an invalid receipt processing update.")
+      }
+    }
+
+    socket.onerror = () => {
+      setWebsocketError("Receipt processing updates disconnected.")
+    }
+
+    return () => {
+      socket.close()
+    }
+  }, [roomId, roomViewState.isProcessingWithoutParsedBill])
 
   const updateItem = (index: number, field: EditableItemField, value: string) => {
     setItems((prev) =>
@@ -158,7 +214,7 @@ export default function RoomPage() {
         bill_tax: billTaxes,
       }
 
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/rooms/${roomId}/items`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/rooms/${roomId}/items/approve`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -199,7 +255,7 @@ export default function RoomPage() {
         <div className="space-y-10">
           <RoomIntro room={room} />
 
-          {room?.parsed_bill && (
+          {roomViewState.hasParsedBill && room?.parsed_bill && (
             <ApproveBillCard
               parsedBill={room.parsed_bill}
               items={items}
@@ -226,6 +282,44 @@ export default function RoomPage() {
               onDoneEditingBillTaxes={() => setIsEditingBillTaxes(false)}
               onDoneEditingItem={() => setEditingIndex(null)}
               onUpdateBillTax={updateBillTax}
+              onUpdateItem={updateItem}
+              onUpdateItemTax={updateItemTax}
+            />
+          )}
+
+          {roomViewState.shouldShowSavedItems && (
+            <RoomItemsSection
+              title="Bill Items"
+              description="These items have already been saved for this room."
+              items={items}
+              editingIndex={null}
+              isEditable={false}
+              onAddItem={addItem}
+              onDeleteItem={deleteItem}
+              onEditItem={setEditingIndex}
+              onDoneEditingItem={() => setEditingIndex(null)}
+              onAddItemTax={addItemTax}
+              onDeleteItemTax={deleteItemTax}
+              onUpdateItem={updateItem}
+              onUpdateItemTax={updateItemTax}
+            />
+          )}
+
+          {roomViewState.isProcessingWithoutParsedBill && <PendingRoomSection websocketError={websocketError} />}
+
+          {roomViewState.shouldShowManualItems && (
+            <RoomItemsSection
+              title="Add Items Manually"
+              description="Receipt parsing did not return a bill. Add items manually to continue."
+              items={items}
+              editingIndex={editingIndex}
+              isEditable
+              onAddItem={addItem}
+              onDeleteItem={deleteItem}
+              onEditItem={setEditingIndex}
+              onDoneEditingItem={() => setEditingIndex(null)}
+              onAddItemTax={addItemTax}
+              onDeleteItemTax={deleteItemTax}
               onUpdateItem={updateItem}
               onUpdateItemTax={updateItemTax}
             />
