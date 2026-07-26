@@ -25,4 +25,6 @@ export interface Room {
   name: string
   bill_image_key: string | null
   parsed_bill: ParsedBill | null
+  items?: ItemInput[] | null
+  status?: string | null
 }
