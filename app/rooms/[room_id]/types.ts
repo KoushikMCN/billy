@@ -20,11 +20,18 @@ export interface ParsedBill {
   total_amount: string | null
 }
 
+export interface RoomUser {
+  id: string
+  name: string
+  avatar_url?: string | null
+}
+
 export interface Room {
   id: string
   name: string
   bill_image_key: string | null
   parsed_bill: ParsedBill | null
   items?: ItemInput[] | null
+  users?: RoomUser[] | null
   status?: string | null
 }
