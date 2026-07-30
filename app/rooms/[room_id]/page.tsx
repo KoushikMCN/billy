@@ -7,6 +7,7 @@ import { ApproveBillCard } from "./_components/ApproveBillCard"
 import { PendingRoomSection } from "./_components/PendingRoomSection"
 import { RoomHeader } from "./_components/RoomHeader"
 import { RoomIntro } from "./_components/RoomIntro"
+import { RoomMembersManager } from "./_components/RoomMembersManager"
 import { RoomItemsSection } from "./_components/RoomItemsSection"
 import { SplitPreview } from "./_components/SplitPreview"
 import type { ItemInput, Room, Tax } from "./types"
@@ -44,6 +45,7 @@ export default function RoomPage() {
 
       const data: Room = await response.json()
       setRoom(data)
+      console.log(data)
       setItems(data.parsed_bill?.items ?? data.items ?? [])
       setBillTaxes(data.parsed_bill?.bill_tax ?? null)
       setIsBillApproved(false)
@@ -259,6 +261,8 @@ export default function RoomPage() {
         <div className="space-y-10">
           <RoomIntro room={room} />
 
+          <RoomMembersManager roomId={roomId} members={room?.members} onMembersChanged={fetchRoom} />
+
           {roomViewState.hasParsedBill && room?.parsed_bill && (
             <ApproveBillCard
               parsedBill={room.parsed_bill}
@@ -329,7 +333,7 @@ export default function RoomPage() {
             />
           )}
 
-          <SplitPreview items={items} users={room?.users} />
+          <SplitPreview items={items} members={room?.members} />
         </div>
       )}
     </div>

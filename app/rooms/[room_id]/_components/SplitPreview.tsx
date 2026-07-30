@@ -3,50 +3,66 @@
 import { useMemo, useState } from "react"
 import { X } from "lucide-react"
 
-import type { ItemInput, RoomUser } from "../types"
-import { formatAmount } from "../utils"
+import type { ItemInput, RoomMember } from "../types"
+import { formatAmount, normalizeRoomMembers } from "../utils"
 
 interface SplitPreviewProps {
   items: ItemInput[]
-  users?: RoomUser[] | null
+  members?: unknown
 }
 
-const FALLBACK_USERS: RoomUser[] = [
-  { id: "user-1", name: "You" },
-  { id: "user-2", name: "Alex" },
-  { id: "user-3", name: "Sam" },
-]
+interface Allocations {
+  item_id: string
+  user_id: string[]
+}
 
-export function SplitPreview({ items, users }: SplitPreviewProps) {
-  const availableUsers = users && users.length > 0 ? users : FALLBACK_USERS
+export function SplitPreview({ items, members }: SplitPreviewProps) {
+  const availableMembers = useMemo(() => normalizeRoomMembers(members), [members])
   const [itemUserIds, setItemUserIds] = useState<Record<number, string[]>>({})
+  const [allocations, setAllocations] = useState<Allocations[]>([])
 
-  const usersById = useMemo(() => new Map(availableUsers.map((user) => [user.id, user])), [availableUsers])
+  const membersById = useMemo(() => new Map(availableMembers.map((member) => [member.user_id, member])), [availableMembers])
 
-  const assignUserToItem = (itemIndex: number, userId: string) => {
-    setItemUserIds((prev) => {
-      const currentUserIds = prev[itemIndex] ?? []
+  const assignUserToItem = (itemId: string, userId: string) => {
+    setAllocations((prev) => {
+      const existingAllocationIndex = prev.findIndex((allocation) => allocation.item_id === itemId)
 
-      if (currentUserIds.includes(userId)) {
-        return prev
+      // if item already has an allocation, add the user to that allocation
+      if (existingAllocationIndex !== -1) {
+        const updatedAllocations = [...prev]
+        if (!updatedAllocations[existingAllocationIndex].user_id.includes(userId)) {
+          updatedAllocations[existingAllocationIndex].user_id.push(userId);
+        }
+        return updatedAllocations
       }
 
-      return {
-        ...prev,
-        [itemIndex]: [...currentUserIds, userId],
-      }
+      return [...prev, { item_id: itemId, user_id: [userId] }]
     })
+
+    console.log(`Assigned user ${userId} to item ${itemId}`)
+    console.log(allocations)
   }
 
-  const removeUserFromItem = (itemIndex: number, userId: string) => {
-    setItemUserIds((prev) => {
-      const nextUserIds = (prev[itemIndex] ?? []).filter((currentUserId) => currentUserId !== userId)
+  const removeUserFromItem = (itemId: string, userId: string) => {
+    setAllocations((prev) => {
+      const existingAllocationIndex = prev.findIndex((allocation) => allocation.item_id === itemId)
 
-      return {
-        ...prev,
-        [itemIndex]: nextUserIds,
+      if (existingAllocationIndex !== -1) {
+        const updatedAllocations = [...prev]
+        updatedAllocations[existingAllocationIndex].user_id = updatedAllocations[existingAllocationIndex].user_id.filter((id) => id !== userId)
+
+        // If no users are left for this item, remove the allocation entirely
+        if (updatedAllocations[existingAllocationIndex].user_id.length === 0) {
+          updatedAllocations.splice(existingAllocationIndex, 1)
+        }
+
+        return updatedAllocations
       }
+
+      return prev
     })
+    console.log(`Removed user ${userId} from item ${itemId}`)
+    console.log(allocations)
   }
 
   return (
@@ -58,11 +74,15 @@ export function SplitPreview({ items, users }: SplitPreviewProps) {
 
       <div className="mb-6 rounded-xl border border-slate-200 bg-slate-50 p-4">
         <p className="mb-3 text-xs font-medium uppercase tracking-wide text-slate-500">Users</p>
-        <div className="flex flex-wrap gap-3">
-          {availableUsers.map((user) => (
-            <UserAvatar key={user.id} user={user} draggable />
-          ))}
-        </div>
+        {availableMembers.length > 0 ? (
+          <div className="flex flex-wrap gap-3">
+            {availableMembers.map((member) => (
+              <UserAvatar key={member.user_id} member={member} draggable />
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-slate-500">No members found for this room.</p>
+        )}
       </div>
 
       {items.length === 0 ? (
@@ -70,7 +90,9 @@ export function SplitPreview({ items, users }: SplitPreviewProps) {
       ) : (
         <ul className="space-y-3">
           {items.map((item, itemIndex) => {
-            const assignedUsers = (itemUserIds[itemIndex] ?? []).map((userId) => usersById.get(userId)).filter((user): user is RoomUser => Boolean(user))
+            const assignedMembers = (allocations.find((a) => a.item_id === item.id)?.user_id ?? [])
+              .map((user_id) => membersById.get(user_id))
+              .filter((member): member is RoomMember => Boolean(member))
 
             return (
               <li
@@ -81,7 +103,7 @@ export function SplitPreview({ items, users }: SplitPreviewProps) {
                   const userId = event.dataTransfer.getData("text/plain")
 
                   if (userId) {
-                    assignUserToItem(itemIndex, userId)
+                    assignUserToItem(item.id as string, userId)
                   }
                 }}
                 className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 transition hover:border-red-300"
@@ -98,10 +120,10 @@ export function SplitPreview({ items, users }: SplitPreviewProps) {
                   <p className="text-xs text-slate-500">Drop users here</p>
                 </div>
 
-                {assignedUsers.length > 0 ? (
+                {assignedMembers.length > 0 ? (
                   <div className="flex flex-wrap gap-2">
-                    {assignedUsers.map((user) => (
-                      <AssignedUser key={user.id} user={user} onRemove={() => removeUserFromItem(itemIndex, user.id)} />
+                    {assignedMembers.map((member) => (
+                      <AssignedUser key={member.user_id} member={member} onRemove={() => removeUserFromItem(item.id as string, member.user_id)} />
                     ))}
                   </div>
                 ) : (
@@ -117,51 +139,47 @@ export function SplitPreview({ items, users }: SplitPreviewProps) {
 }
 
 interface UserAvatarProps {
-  user: RoomUser
+  member: RoomMember
   draggable?: boolean
 }
 
-function UserAvatar({ user, draggable = false }: UserAvatarProps) {
+function UserAvatar({ member, draggable = false }: UserAvatarProps) {
   return (
     <div
       draggable={draggable}
       onDragStart={(event) => {
-        event.dataTransfer.setData("text/plain", user.id)
+        event.dataTransfer.setData("text/plain", member.user_id)
         event.dataTransfer.effectAllowed = "copy"
       }}
       className="flex cursor-grab items-center gap-2 rounded-full border border-slate-200 bg-white py-1 pl-1 pr-3 text-sm text-slate-700 shadow-sm active:cursor-grabbing"
     >
-      <Avatar user={user} />
-      <span>{user.name}</span>
+      <Avatar member={member} />
+      <span>{member.name}</span>
     </div>
   )
 }
 
 interface AssignedUserProps {
-  user: RoomUser
+  member: RoomMember
   onRemove: () => void
 }
 
-function AssignedUser({ user, onRemove }: AssignedUserProps) {
+function AssignedUser({ member, onRemove }: AssignedUserProps) {
   return (
     <div className="flex items-center gap-2 rounded-full border border-blue-100 bg-blue-50 py-1 pl-1 pr-2 text-sm text-blue-950">
-      <Avatar user={user} />
-      <span>{user.name}</span>
-      <button type="button" onClick={onRemove} className="rounded-full p-1 text-blue-700 hover:bg-blue-100" aria-label={`Remove ${user.name}`}>
+      <Avatar member={member} />
+      <span>{member.name}</span>
+      <button type="button" onClick={onRemove} className="rounded-full p-1 text-blue-700 hover:bg-blue-100" aria-label={`Remove ${member.name}`}>
         <X size={14} />
       </button>
     </div>
   )
 }
 
-function Avatar({ user }: UserAvatarProps) {
-  if (user.avatar_url) {
-    return <img src={user.avatar_url} alt="" className="h-8 w-8 rounded-full object-cover" />
-  }
-
+function Avatar({ member }: UserAvatarProps) {
   return (
     <span className="flex h-8 w-8 items-center justify-center rounded-full bg-red-900 text-xs font-semibold uppercase text-white">
-      {user.name.slice(0, 1)}
+      {member.name.slice(0, 1)}
     </span>
   )
 }

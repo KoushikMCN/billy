@@ -5,6 +5,7 @@ export interface Tax {
 }
 
 export interface ItemInput {
+  id: string | null
   name: string
   quantity: string | null
   rate: string | null
@@ -20,10 +21,9 @@ export interface ParsedBill {
   total_amount: string | null
 }
 
-export interface RoomUser {
-  id: string
+export interface RoomMember {
+  user_id: string
   name: string
-  avatar_url?: string | null
 }
 
 export interface Room {
@@ -32,6 +32,6 @@ export interface Room {
   bill_image_key: string | null
   parsed_bill: ParsedBill | null
   items?: ItemInput[] | null
-  users?: RoomUser[] | null
+  members?: RoomMember[] | null
   status?: string | null
 }
