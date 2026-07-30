@@ -1,12 +1,13 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useParams } from "next/navigation"
 
 import { ApproveBillCard } from "./_components/ApproveBillCard"
 import { PendingRoomSection } from "./_components/PendingRoomSection"
 import { RoomHeader } from "./_components/RoomHeader"
 import { RoomIntro } from "./_components/RoomIntro"
+import { RoomMembersManager } from "./_components/RoomMembersManager"
 import { RoomItemsSection } from "./_components/RoomItemsSection"
 import { SplitPreview } from "./_components/SplitPreview"
 import type { ItemInput, Room, Tax } from "./types"
@@ -31,36 +32,37 @@ export default function RoomPage() {
   const [isEditingBillTaxes, setIsEditingBillTaxes] = useState(false)
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
 
-  useEffect(() => {
-    async function fetchRoom() {
-      setIsLoading(true)
-      setError(null)
+  const fetchRoom = useCallback(async () => {
+    setIsLoading(true)
+    setError(null)
 
-      try {
-        const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/rooms/${roomId}`)
+    try {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/rooms/${roomId}`)
 
-        if (!response.ok) {
-          throw new Error("Failed to load room")
-        }
-
-        const data: Room = await response.json()
-        setRoom(data)
-        setItems(data.parsed_bill?.items ?? data.items ?? [])
-        setBillTaxes(data.parsed_bill?.bill_tax ?? null)
-        setIsBillApproved(false)
-        setIsEditingBillTaxes(false)
-        setApproveError(null)
-        setWebsocketError(null)
-        setEditingIndex(null)
-      } catch {
-        setError("Unable to load this room.")
-      } finally {
-        setIsLoading(false)
+      if (!response.ok) {
+        throw new Error("Failed to load room")
       }
-    }
 
-    fetchRoom()
+      const data: Room = await response.json()
+      setRoom(data)
+      console.log(data)
+      setItems(data.parsed_bill?.items ?? data.items ?? [])
+      setBillTaxes(data.parsed_bill?.bill_tax ?? null)
+      setIsBillApproved(false)
+      setIsEditingBillTaxes(false)
+      setApproveError(null)
+      setWebsocketError(null)
+      setEditingIndex(null)
+    } catch {
+      setError("Unable to load this room.")
+    } finally {
+      setIsLoading(false)
+    }
   }, [roomId])
+
+  useEffect(() => {
+    fetchRoom()
+  }, [fetchRoom])
 
   const roomViewState = useMemo(() => {
     const hasParsedBill = Boolean(room?.parsed_bill)
@@ -95,11 +97,15 @@ export default function RoomPage() {
       return
     }
 
-    socket.onmessage = (event) => {
+    socket.onmessage = async (event) => {
       try {
         const data: Pick<Room, "status"> = JSON.parse(event.data)
         setRoom((currentRoom) => (currentRoom ? { ...currentRoom, status: data.status } : currentRoom))
         setWebsocketError(null)
+
+        if (data.status === "COMPLETED" || data.status === "FAILED") {
+          await fetchRoom()
+        }
       } catch {
         setWebsocketError("Received an invalid receipt processing update.")
       }
@@ -112,7 +118,7 @@ export default function RoomPage() {
     return () => {
       socket.close()
     }
-  }, [roomId, roomViewState.isProcessingWithoutParsedBill])
+  }, [fetchRoom, roomId, roomViewState.isProcessingWithoutParsedBill])
 
   const updateItem = (index: number, field: EditableItemField, value: string) => {
     setItems((prev) =>
@@ -255,6 +261,8 @@ export default function RoomPage() {
         <div className="space-y-10">
           <RoomIntro room={room} />
 
+          <RoomMembersManager roomId={roomId} members={room?.members} onMembersChanged={fetchRoom} />
+
           {roomViewState.hasParsedBill && room?.parsed_bill && (
             <ApproveBillCard
               parsedBill={room.parsed_bill}
@@ -325,7 +333,7 @@ export default function RoomPage() {
             />
           )}
 
-          <SplitPreview />
+          <SplitPreview items={items} members={room?.members} />
         </div>
       )}
     </div>
