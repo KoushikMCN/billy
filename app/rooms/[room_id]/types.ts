@@ -35,3 +35,9 @@ export interface Room {
   members?: RoomMember[] | null
   status?: string | null
 }
+
+
+export interface Allocations {
+    item_id: string
+    user_id: string[]
+}
