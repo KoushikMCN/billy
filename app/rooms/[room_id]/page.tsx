@@ -25,7 +25,7 @@ export default function RoomPage() {
   const [billTaxes, setBillTaxes] = useState<Tax[] | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [websocketError, setWebsocketError] = useState<string | null>(null)
+  const [sseError, setSseError] = useState<string | null>(null)
   const [approveError, setApproveError] = useState<string | null>(null)
   const [isApprovingBill, setIsApprovingBill] = useState(false)
   const [isBillApproved, setIsBillApproved] = useState(false)
@@ -51,7 +51,7 @@ export default function RoomPage() {
       setIsBillApproved(false)
       setIsEditingBillTaxes(false)
       setApproveError(null)
-      setWebsocketError(null)
+      setSseError(null)
       setEditingIndex(null)
     } catch {
       setError("Unable to load this room.")
@@ -82,41 +82,41 @@ export default function RoomPage() {
   useEffect(() => {
     if (!roomViewState.isProcessingWithoutParsedBill) return
 
-    let socket: WebSocket
+    const sseBaseUrl = process.env.NEXT_PUBLIC_ROOM_SSE_URL
 
-    try {
-      const websocketBaseUrl = process.env.NEXT_PUBLIC_ROOM_WEBSOCKET_URL
-
-      if (!websocketBaseUrl) {
-        throw new Error("Missing websocket URL")
-      }
-
-      socket = new WebSocket(`${websocketBaseUrl}/status/${roomId}`)
-    } catch {
-      setWebsocketError("Unable to connect to receipt processing updates.")
+    if (!sseBaseUrl) {
+      setSseError("Unable to connect to receipt processing updates.")
       return
     }
 
-    socket.onmessage = async (event) => {
+    const eventSource = new EventSource(`${sseBaseUrl}/status/${roomId}`)
+
+    eventSource.onmessage = async (event) => {
       try {
         const data: Pick<Room, "status"> = JSON.parse(event.data)
-        setRoom((currentRoom) => (currentRoom ? { ...currentRoom, status: data.status } : currentRoom))
-        setWebsocketError(null)
+
+        setRoom((currentRoom) =>
+          currentRoom ? { ...currentRoom, status: data.status } : currentRoom
+        )
+
+        setSseError(null)
 
         if (data.status === "COMPLETED" || data.status === "FAILED") {
+          eventSource.close()
           await fetchRoom()
         }
       } catch {
-        setWebsocketError("Received an invalid receipt processing update.")
+        setSseError("Received an invalid receipt processing update.")
       }
     }
 
-    socket.onerror = () => {
-      setWebsocketError("Receipt processing updates disconnected.")
+    eventSource.onerror = () => {
+      setSseError("Receipt processing updates disconnected.")
+      eventSource.close()
     }
 
     return () => {
-      socket.close()
+      eventSource.close()
     }
   }, [fetchRoom, roomId, roomViewState.isProcessingWithoutParsedBill])
 
@@ -313,7 +313,7 @@ export default function RoomPage() {
             />
           )}
 
-          {roomViewState.isProcessingWithoutParsedBill && <PendingRoomSection websocketError={websocketError} />}
+          {roomViewState.isProcessingWithoutParsedBill && <PendingRoomSection sseError={sseError} />}
 
           {roomViewState.shouldShowManualItems && (
             <RoomItemsSection
@@ -333,7 +333,7 @@ export default function RoomPage() {
             />
           )}
 
-          <SplitPreview items={items} members={room?.members} />
+          <SplitPreview items={items} members={room?.members} roomId={roomId} />
         </div>
       )}
     </div>
