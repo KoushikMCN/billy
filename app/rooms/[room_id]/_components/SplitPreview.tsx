@@ -14,12 +14,16 @@ interface SplitPreviewProps {
 
 export function SplitPreview({ items, members, roomId }: SplitPreviewProps) {
     const availableMembers = useMemo(() => normalizeRoomMembers(members), [members])
-    const [itemUserIds, setItemUserIds] = useState<Record<number, string[]>>({})
     const [allocations, setAllocations] = useState<Allocations[]>([])
+
+    // If any item already contains allocations from the backend, the split view should be read-only.
+    const hasServerAllocations = useMemo(() => items.some((it) => !!(it.allocations && it.allocations.length > 0)), [items])
 
     const membersById = useMemo(() => new Map(availableMembers.map((member) => [member.user_id, member])), [availableMembers])
 
     const assignUserToItem = (itemId: string, userId: string) => {
+        if (hasServerAllocations) return
+
         setAllocations((prev) => {
             const existingAllocationIndex = prev.findIndex((allocation) => allocation.item_id === itemId)
 
@@ -40,6 +44,8 @@ export function SplitPreview({ items, members, roomId }: SplitPreviewProps) {
     }
 
     const removeUserFromItem = (itemId: string, userId: string) => {
+        if (hasServerAllocations) return
+
         setAllocations((prev) => {
             const existingAllocationIndex = prev.findIndex((allocation) => allocation.item_id === itemId)
 
@@ -64,21 +70,21 @@ export function SplitPreview({ items, members, roomId }: SplitPreviewProps) {
     const split_bill = async () => {
         // Here you would typically send the allocations to your backend or perform some action with them
         // fetch room/{room_id}/allocations
-        try{
-          const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/rooms/${roomId}/allocations`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify(allocations),
-          })
-          if (!response.ok) {
-            throw new Error("Failed to split the bill")
-          }
-          const data = await response.json()
-          console.log("Bill split successfully!")
-          console.log(data)
-        }catch(e){
+        try {
+            const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/rooms/${roomId}/allocations`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify(allocations),
+            })
+            if (!response.ok) {
+                throw new Error("Failed to split the bill")
+            }
+            const data = await response.json()
+            console.log("Bill split successfully!")
+            console.log(data)
+        } catch (e) {
             console.error("Error while splitting the bill:", e)
             alert("An error occurred while splitting the bill. Please try again.")
             return
@@ -98,7 +104,7 @@ export function SplitPreview({ items, members, roomId }: SplitPreviewProps) {
                 {availableMembers.length > 0 ? (
                     <div className="flex flex-wrap gap-3">
                         {availableMembers.map((member) => (
-                            <UserAvatar key={member.user_id} member={member} draggable />
+                            <UserAvatar key={member.user_id} member={member} draggable={!hasServerAllocations} />
                         ))}
                     </div>
                 ) : (
@@ -111,15 +117,21 @@ export function SplitPreview({ items, members, roomId }: SplitPreviewProps) {
             ) : (
                 <ul className="space-y-3">
                     {items.map((item, itemIndex) => {
-                        const assignedMembers = (allocations.find((a) => a.item_id === item.id)?.user_id ?? [])
-                            .map((user_id) => membersById.get(user_id))
-                            .filter((member): member is RoomMember => Boolean(member))
+                        const currentAllocationUserIds =
+                            item.allocations && item.allocations.length > 0
+                                ? item.allocations.map((allocation) => allocation.user_id)
+                                : (allocations.find((a) => a.item_id === item.id)?.user_id ?? [])
+
+                        const assignedMembers = currentAllocationUserIds.map((user_id) => membersById.get(user_id)).filter((member): member is RoomMember => Boolean(member))
 
                         return (
                             <li
                                 key={itemIndex}
-                                onDragOver={(event) => event.preventDefault()}
+                                onDragOver={(event) => {
+                                    if (!hasServerAllocations) event.preventDefault()
+                                }}
                                 onDrop={(event) => {
+                                    if (hasServerAllocations) return
                                     event.preventDefault()
                                     const userId = event.dataTransfer.getData("text/plain")
 
@@ -144,7 +156,11 @@ export function SplitPreview({ items, members, roomId }: SplitPreviewProps) {
                                 {assignedMembers.length > 0 ? (
                                     <div className="flex flex-wrap gap-2">
                                         {assignedMembers.map((member) => (
-                                            <AssignedUser key={member.user_id} member={member} onRemove={() => removeUserFromItem(item.id as string, member.user_id)} />
+                                            <AssignedUser
+                                                key={member.user_id}
+                                                member={member}
+                                                onRemove={!hasServerAllocations ? () => removeUserFromItem(item.id as string, member.user_id) : undefined}
+                                            />
                                         ))}
                                     </div>
                                 ) : (
@@ -160,6 +176,7 @@ export function SplitPreview({ items, members, roomId }: SplitPreviewProps) {
                 <button
                     type="button"
                     onClick={split_bill}
+                    disabled={hasServerAllocations}
                     className="flex items-center gap-2 rounded-xl bg-blue-900 px-6 py-3 text-white hover:bg-blue-950 transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                     <Split size={18} />
@@ -193,7 +210,7 @@ function UserAvatar({ member, draggable = false }: UserAvatarProps) {
 
 interface AssignedUserProps {
     member: RoomMember
-    onRemove: () => void
+    onRemove?: () => void
 }
 
 function AssignedUser({ member, onRemove }: AssignedUserProps) {
@@ -201,9 +218,11 @@ function AssignedUser({ member, onRemove }: AssignedUserProps) {
         <div className="flex items-center gap-2 rounded-full border border-blue-100 bg-blue-50 py-1 pl-1 pr-2 text-sm text-blue-950">
             <Avatar member={member} />
             <span>{member.name}</span>
-            <button type="button" onClick={onRemove} className="rounded-full p-1 text-blue-700 hover:bg-blue-100" aria-label={`Remove ${member.name}`}>
-                <X size={14} />
-            </button>
+            {onRemove ? (
+                <button type="button" onClick={onRemove} className="rounded-full p-1 text-blue-700 hover:bg-blue-100" aria-label={`Remove ${member.name}`}>
+                    <X size={14} />
+                </button>
+            ) : null}
         </div>
     )
 }
