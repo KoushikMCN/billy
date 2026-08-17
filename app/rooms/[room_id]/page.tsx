@@ -24,47 +24,89 @@ export default function RoomPage() {
     const [room, setRoom] = useState<Room | null>(null)
     const [items, setItems] = useState<ItemInput[]>([])
     const [billTaxes, setBillTaxes] = useState<Tax[] | null>(null)
+
     const [isLoading, setIsLoading] = useState(true)
     const [error, setError] = useState<string | null>(null)
     const [sseError, setSseError] = useState<string | null>(null)
     const [approveError, setApproveError] = useState<string | null>(null)
+
     const [isApprovingBill, setIsApprovingBill] = useState(false)
     const [isBillApproved, setIsBillApproved] = useState(false)
+    const [isBillSplit, setIsBillSplit] = useState(false)
+
     const [isEditingBillTaxes, setIsEditingBillTaxes] = useState(false)
     const [editingIndex, setEditingIndex] = useState<number | null>(null)
 
-    const fetchRoom = useCallback(async () => {
-        setIsLoading(true)
-        setError(null)
+    /*
+     * Fetch room data.
+     *
+     * showLoading = true:
+     *     Used for the initial page load.
+     *
+     * showLoading = false:
+     *     Used for background refreshes, e.g. after SSE COMPLETED
+     *     or after splitting the bill.
+     */
+    const fetchRoom = useCallback(
+        async (options?: { showLoading?: boolean }) => {
+            const showLoading = options?.showLoading ?? true
 
-        try {
-            const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/rooms/${roomId}`)
-
-            if (!response.ok) {
-                throw new Error("Failed to load room")
+            if (showLoading) {
+                setIsLoading(true)
             }
 
-            const data: Room = await response.json()
-            setRoom(data)
-            console.log(data)
-            setItems(data.parsed_bill?.items ?? data.items ?? [])
-            setBillTaxes(data.parsed_bill?.bill_tax ?? null)
-            setIsBillApproved(false)
-            setIsEditingBillTaxes(false)
-            setApproveError(null)
-            setSseError(null)
-            setEditingIndex(null)
-        } catch {
-            setError("Unable to load this room.")
-        } finally {
-            setIsLoading(false)
-        }
-    }, [roomId])
+            setError(null)
 
+            try {
+                const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/rooms/${roomId}`)
+
+                if (!response.ok) {
+                    throw new Error("Failed to load room")
+                }
+                const data: Room = await response.json()
+
+                const parsedItems = data.parsed_bill?.items ?? []
+                const savedItems = data.items ?? []
+
+                const billApproved = savedItems.length > 0
+
+                console.log(data)
+
+                setRoom(data)
+                setIsBillApproved(billApproved)
+
+                setItems(
+                    billApproved
+                        ? savedItems
+                        : parsedItems
+                )
+
+                setBillTaxes(data.parsed_bill?.bill_tax ?? null)
+
+                setIsBillSplit(
+                    Boolean(data.balances && data.balances.length > 0)
+                )
+            } catch {
+                setError("Unable to load this room.")
+            } finally {
+                if (showLoading) {
+                    setIsLoading(false)
+                }
+            }
+        },
+        [roomId]
+    )
+
+    /*
+     * Initial room fetch.
+     */
     useEffect(() => {
         fetchRoom()
     }, [fetchRoom])
 
+    /*
+     * Determine what should currently be displayed.
+     */
     const roomViewState = useMemo(() => {
         const hasParsedBill = Boolean(room?.parsed_bill)
         const hasTopLevelItems = Boolean(room && "items" in room)
@@ -80,8 +122,19 @@ export default function RoomPage() {
         }
     }, [room])
 
+    /*
+     * Listen for bill processing updates.
+     *
+     * When COMPLETED arrives:
+     *   1. Close SSE
+     *   2. Fetch room data once
+     *
+     * We do NOT reload the page.
+     */
     useEffect(() => {
-        if (!roomViewState.isProcessingWithoutParsedBill) return
+        if (!roomViewState.isProcessingWithoutParsedBill) {
+            return
+        }
 
         const sseBaseUrl = process.env.NEXT_PUBLIC_ROOM_SSE_URL
 
@@ -96,13 +149,29 @@ export default function RoomPage() {
             try {
                 const data: Pick<Room, "status"> = JSON.parse(event.data)
 
-                setRoom((currentRoom) => (currentRoom ? { ...currentRoom, status: data.status } : currentRoom))
+                setRoom((currentRoom) =>
+                    currentRoom
+                        ? {
+                              ...currentRoom,
+                              status: data.status,
+                          }
+                        : currentRoom
+                )
 
                 setSseError(null)
 
                 if (data.status === "COMPLETED" || data.status === "FAILED") {
                     eventSource.close()
-                    await fetchRoom()
+
+                    /*
+                     * Only fetch once when processing finishes.
+                     * Do not show the loading screen.
+                     */
+                    if (data.status === "COMPLETED") {
+                        await fetchRoom({
+                            showLoading: false,
+                        })
+                    }
                 }
             } catch {
                 setSseError("Received an invalid receipt processing update.")
@@ -176,7 +245,16 @@ export default function RoomPage() {
     }
 
     const addItemTax = (itemIndex: number) => {
-        setItems((prev) => prev.map((item, index) => (index === itemIndex ? { ...item, tax: [...(item.tax ?? []), emptyTax()] } : item)))
+        setItems((prev) =>
+            prev.map((item, index) =>
+                index === itemIndex
+                    ? {
+                          ...item,
+                          tax: [...(item.tax ?? []), emptyTax()],
+                      }
+                    : item
+            )
+        )
     }
 
     const updateItemTax = (itemIndex: number, taxIndex: number, field: TaxField, value: string) => {
@@ -195,9 +273,12 @@ export default function RoomPage() {
     const deleteItemTax = (itemIndex: number, taxIndex: number) => {
         setItems((prev) =>
             prev.map((item, index) => {
-                if (index !== itemIndex) return item
+                if (index !== itemIndex) {
+                    return item
+                }
 
                 const nextTaxes = (item.tax ?? []).filter((_, currentTaxIndex) => currentTaxIndex !== taxIndex)
+
                 return {
                     ...item,
                     tax: nextTaxes.length > 0 ? nextTaxes : null,
@@ -219,21 +300,32 @@ export default function RoomPage() {
                 bill_tax: billTaxes,
             }
 
-            const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/rooms/${roomId}/items/approve`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify(approvedBill),
-            })
+            const response = await fetch(
+                `${process.env.NEXT_PUBLIC_API_URL}/rooms/${roomId}/items/approve`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify(approvedBill),
+                }
+            )
 
             if (!response.ok) {
                 throw new Error("Failed to approve bill")
             }
 
+            // Get the newly-created DB items
+            await fetchRoom({
+                showLoading: false,
+            })
+
             setIsBillApproved(true)
+            setApproveError(null)
         } catch {
-            setApproveError("Unable to approve this bill. Please try again.")
+            setApproveError(
+                "Unable to approve this bill. Please try again."
+            )
         } finally {
             setIsApprovingBill(false)
         }
@@ -243,6 +335,20 @@ export default function RoomPage() {
 
     const canApproveBill =
         items.length > 0 && items.every((item) => item.name.trim() && hasValidTaxes(item.tax)) && hasValidTaxes(billTaxes) && editingIndex === null && !isEditingBillTaxes
+
+    /*
+     * Called after SplitPreview successfully
+     * sends allocations to the backend.
+     */
+    const handleBillSplit = async () => {
+        /*
+         * Refresh the room data without showing
+         * the loading state / reloading the page.
+         */
+        await fetchRoom({
+            showLoading: false,
+        })
+    }
 
     return (
         <div className="min-h-full px-8 py-10 md:px-16 lg:px-36">
@@ -258,7 +364,11 @@ export default function RoomPage() {
 
                     <RoomMembersManager roomId={roomId} members={room?.members} onMembersChanged={fetchRoom} />
 
-                    <RoomBalancesSection balances={room?.balances} members={room?.members} />
+                    {/*
+                     * Do NOT show balances until the bill
+                     * has actually been split.
+                     */}
+                    {isBillSplit && <RoomBalancesSection balances={room?.balances} members={room?.members} />}
 
                     {roomViewState.hasParsedBill && room?.parsed_bill && (
                         <ApproveBillCard
@@ -332,7 +442,11 @@ export default function RoomPage() {
                         />
                     )}
 
-                    <SplitPreview items={items} members={room?.members} roomId={roomId} />
+                    {/*
+                     * SplitPreview is only visible AFTER
+                     * the user approves the bill.
+                     */}
+                    {isBillApproved && <SplitPreview items={items} members={room?.members} roomId={roomId} onSplit={handleBillSplit} />}
                 </div>
             )}
         </div>
